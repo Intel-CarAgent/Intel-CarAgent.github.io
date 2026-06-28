@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CarAgent — Intel Edge AI 室内语义导航</title>
+  <style>
+    :root {
+      --bg:#f0f6fc; --surface:#ffffff; --surface2:#f1f5f9;
+      --border:#e2e8f0; --text:#0f172a; --muted:#64748b;
+      --intel:#0071c5; --intel2:#00aeef;
+      --accent:#0ea5e9; --accent2:#38bdf8;
+      --ok:#22c55e; --purple:#8b5cf6;
+    }
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    html{scroll-behavior:smooth}
+    body{
+      font-family:Inter,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+      background:var(--bg); color:var(--text); min-height:100vh; overflow-x:hidden;
+    }
+
+    /* ══════════════════════════════
+       HERO
+    ══════════════════════════════ */
+    .hero{
+      position:relative; overflow:hidden;
+      background:linear-gradient(140deg,#001529 0%,#003a6b 38%,#0071c5 68%,#00aeef 100%);
+      padding:90px 24px 120px; text-align:center;
+      clip-path:ellipse(120% 100% at 50% 0%);
+      padding-bottom:140px;
+    }
+    /* particle canvas behind everything */
+    #particle-canvas{
+      position:absolute;inset:0;pointer-events:none;z-index:0;
+    }
+    /* scanline overlay */
+    .hero::after{
+      content:""; position:absolute; inset:0; pointer-events:none; z-index:1;
+      background:repeating-linear-gradient(
+        0deg,
+        transparent,transparent 3px,
+        rgba(0,0,0,0.04) 3px,rgba(0,0,0,0.04) 4px
+      );
+    }
+    /* glowing orbs */
+    .orb{
+      position:absolute;border-radius:50%;filter:blur(90px);pointer-events:none;
+      animation:orb-float 10s ease-in-out infinite;
+    }
+    .orb1{width:420px;height:420px;background:rgba(0,174,239,0.22);top:-100px;left:-80px;animation-duration:12s}
+    .orb2{width:320px;height:320px;background:rgba(0,113,197,0.30);bottom:-50px;right:-60px;animation-duration:9s;animation-delay:-4s}
+    .orb3{width:200px;height:200px;background:rgba(139,92,246,0.18);top:60px;right:80px;animation-duration:14s;animation-delay:-7s}
+    @keyframes orb-float{
+      0%,100%{transform:translateY(0) scale(1)}
+      50%{transform:translateY(-32px) scale(1.07)}
+    }
+    .hero-inner{position:relative;z-index:2;max-width:780px;margin:0 auto}
+
+    /* Intel badge */
+    .intel-badge{
+      display:inline-flex;align-items:center;gap:10px;
+      background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.22);
+      border-radius:100px;padding:7px 20px;font-size:13px;color:#bae6fd;
+      margin-bottom:30px;letter-spacing:0.05em;backdrop-filter:blur(8px);
+    }
+    .intel-logo{
+      font-weight:900;font-size:15px;letter-spacing:-0.03em;
+      background:linear-gradient(135deg,#00aeef,#ffffff);
+      -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+    }
+    .live-dot{
+      width:7px;height:7px;border-radius:50%;background:var(--ok);
+      box-shadow:0 0 8px var(--ok);animation:pulse-dot 2s infinite;
+    }
+    @keyframes pulse-dot{
+      0%,100%{opacity:1;box-shadow:0 0 8px #22c55e}
+      50%{opacity:.3;box-shadow:0 0 20px #22c55e}
+    }
+
+    /* hero title */
+    .hero h1{
+      font-size:clamp(2.8rem,7vw,5rem);font-weight:900;letter-spacing:-0.05em;
+      line-height:1.05;margin-bottom:6px;
+      background:linear-gradient(90deg,#ffffff 0%,#7dd3fc 35%,#c4b5fd 65%,#ffffff 100%);
+      background-size:220% auto;
+      -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+      animation:shimmer 6s linear infinite;
+    }
+    @keyframes shimmer{0%{background-position:0% center}100%{background-position:220% center}}
+    .hero-tagline{
+      font-size:1.25rem;font-weight:700;letter-spacing:0.08em;
+      color:rgba(255,255,255,0.55);margin-bottom:24px;
+    }
+    .hero-sub{
+      font-size:1.05rem;color:#bae6fd;line-height:1.8;
+      max-width:600px;margin:0 auto 44px;
+    }
+
+    /* CTA */
+    .btn-row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+    a.btn{
+      display:inline-flex;align-items:center;gap:9px;
+      padding:14px 32px;border-radius:12px;
+      font-size:1rem;font-weight:700;text-decoration:none;
+      position:relative;overflow:hidden;
+      transition:transform .18s,box-shadow .18s;
+    }
+    a.btn::after{
+      content:"";position:absolute;inset:0;
+      background:linear-gradient(120deg,transparent 0%,rgba(255,255,255,0.22) 50%,transparent 100%);
+      transform:translateX(-100%);transition:transform .5s;
+    }
+    a.btn:hover::after{transform:translateX(100%)}
+    a.btn:hover{transform:translateY(-3px)}
+    a.btn-primary{
+      background:linear-gradient(135deg,#0071c5,#00aeef);
+      color:#fff;box-shadow:0 4px 24px rgba(0,113,197,0.55);
+    }
+    a.btn-primary:hover{box-shadow:0 8px 36px rgba(0,113,197,0.7)}
+    a.btn-secondary{
+      background:rgba(255,255,255,0.12);border:1.5px solid rgba(255,255,255,0.28);
+      color:#e0f2fe;backdrop-filter:blur(8px);
+    }
+    a.btn-secondary:hover{background:rgba(255,255,255,0.22)}
+    .ico-gh{width:19px;height:19px;fill:currentColor;flex-shrink:0}
+
+    /* hero bottom wave */
+    .hero-wave{display:block;margin-top:-2px;background:var(--bg)}
+
+    /* ══════════════════════════════
+       INTEL HIGHLIGHT
+    ══════════════════════════════ */
+    .intel-section{
+      padding:56px 24px 48px;
+      background:var(--bg);
+      text-align:center;
+    }
+    .section-title{
+      font-size:0.7rem;font-weight:700;letter-spacing:0.14em;
+      text-transform:uppercase;color:var(--muted);margin-bottom:28px;
+    }
+    .intel-card-row{
+      display:flex;flex-wrap:wrap;justify-content:center;gap:20px;
+      max-width:880px;margin:0 auto;
+    }
+    .intel-card{
+      background:var(--surface);border:1.5px solid #cbd5e1;
+      border-radius:16px;padding:28px 24px;text-align:left;
+      flex:1;min-width:220px;max-width:260px;
+      position:relative;overflow:hidden;
+      transition:border-color .22s,box-shadow .22s,transform .22s;
+    }
+    .intel-card::before{
+      content:"";position:absolute;top:0;left:0;right:0;height:3px;
+      background:linear-gradient(90deg,#0071c5,#00aeef);
+      transform:scaleX(0);transform-origin:left;
+      transition:transform .35s;
+    }
+    .intel-card:hover::before{transform:scaleX(1)}
+    .intel-card:hover{
+      border-color:#0071c5;
+      box-shadow:0 8px 32px rgba(0,113,197,0.14);
+      transform:translateY(-4px);
+    }
+    .intel-card-icon{
+      font-size:2rem;margin-bottom:12px;
+    }
+    .intel-card h3{font-size:0.92rem;font-weight:700;color:var(--text);margin-bottom:6px}
+    .intel-card p{font-size:0.82rem;color:var(--muted);line-height:1.6}
+
+    /* ══════════════════════════════
+       PIPELINE
+    ══════════════════════════════ */
+    .pipeline-section{
+      background:linear-gradient(135deg,#001529 0%,#003a6b 60%,#004f8c 100%);
+      padding:56px 24px;text-align:center;
+    }
+    .pipeline-section .section-title{color:#7dd3fc}
+    .pipeline{
+      display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+      gap:10px;max-width:920px;margin:0 auto;
+    }
+    .pipe-step{
+      background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.16);
+      border-radius:10px;padding:12px 24px;
+      font-size:0.88rem;color:#bae6fd;font-weight:600;white-space:nowrap;
+      backdrop-filter:blur(6px);
+      transition:background .2s,border-color .2s,transform .2s;
+    }
+    .pipe-step:hover{
+      background:rgba(0,174,239,0.20);border-color:#38bdf8;
+      transform:translateY(-3px);
+    }
+    .pipe-arrow{color:rgba(255,255,255,0.25);font-size:1.3rem}
+
+    /* ══════════════════════════════
+       FEATURE CARDS
+    ══════════════════════════════ */
+    .features-section{padding:64px 24px;max-width:1000px;margin:0 auto}
+    .features-section .section-title{text-align:center}
+    .grid{
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(268px,1fr));
+      gap:22px;margin-top:0;
+    }
+    .card{
+      background:var(--surface);border:1.5px solid var(--border);
+      border-radius:16px;padding:28px 24px;
+      opacity:0;transform:translateY(28px);
+      transition:border-color .22s,box-shadow .22s,transform .22s;
+      position:relative;overflow:hidden;
+    }
+    /* top color accent bar */
+    .card::after{
+      content:"";position:absolute;top:0;left:0;right:0;height:3px;
+      transform:scaleX(0);transform-origin:left;transition:transform .35s;
+    }
+    .card.c-blue::after{background:linear-gradient(90deg,#0071c5,#00aeef)}
+    .card.c-indigo::after{background:linear-gradient(90deg,#6366f1,#818cf8)}
+    .card.c-green::after{background:linear-gradient(90deg,#16a34a,#4ade80)}
+    .card.c-amber::after{background:linear-gradient(90deg,#d97706,#fbbf24)}
+    .card.c-cyan::after{background:linear-gradient(90deg,#0891b2,#22d3ee)}
+    .card.c-violet::after{background:linear-gradient(90deg,#7c3aed,#c4b5fd)}
+    .card:hover::after{transform:scaleX(1)}
+    .card.visible{animation:card-in .55s forwards}
+    @keyframes card-in{to{opacity:1;transform:translateY(0)}}
+    .card:hover{border-color:var(--intel2);box-shadow:0 10px 32px rgba(0,113,197,0.13);transform:translateY(-5px)}
+    .card-icon{
+      width:46px;height:46px;border-radius:12px;
+      display:flex;align-items:center;justify-content:center;
+      font-size:1.4rem;margin-bottom:16px;
+    }
+    .i-blue{background:#dbeafe}.i-indigo{background:#eef2ff}
+    .i-green{background:#dcfce7}.i-amber{background:#fef3c7}
+    .i-violet{background:#f5f3ff}.i-cyan{background:#ecfeff}
+    .card h3{font-size:0.98rem;font-weight:700;color:var(--text);margin-bottom:8px}
+    .card p{font-size:0.84rem;color:var(--muted);line-height:1.65}
+
+    /* ══════════════════════════════
+       FOOTER
+    ══════════════════════════════ */
+    footer{
+      background:linear-gradient(135deg,#001529,#003a6b);
+      padding:36px 24px;text-align:center;
+      font-size:0.82rem;color:#7dd3fc;
+    }
+    footer a{color:#38bdf8;text-decoration:none}
+    footer a:hover{text-decoration:underline}
+    .footer-powered{
+      margin-top:10px;font-size:0.76rem;color:rgba(125,211,252,0.5);
+    }
+
+    @media(prefers-reduced-motion:reduce){
+      .card{opacity:1;transform:none;animation:none}
+      .hero h1{animation:none}
+      .orb{animation:none}
+      .live-dot{animation:none}
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ══ HERO ══ -->
+  <div class="hero">
+    <canvas id="particle-canvas"></canvas>
+    <div class="orb orb1"></div>
+    <div class="orb orb2"></div>
+    <div class="orb orb3"></div>
+    <div class="hero-inner">
+      <div class="intel-badge">
+        <span class="intel-logo">intel&#174;</span>
+        Core Ultra &nbsp;·&nbsp;
+        <span class="live-dot"></span>
+        ROS2 Humble &nbsp;·&nbsp; LangGraph
+      </div>
+      <h1>CarAgent</h1>
+      <div class="hero-tagline">INDOOR SEMANTIC NAVIGATION</div>
+      <p class="hero-sub">
+        运行在 Intel Core Ultra 边缘 AI 平台上的室内语义导航机器人原型。<br>
+        自然语言目标 &nbsp;&#8594;&nbsp; 关键帧语义记忆 &nbsp;&#8594;&nbsp; Nav2 路径执行 &nbsp;&#8594;&nbsp; 视觉到达确认。
+      </p>
+      <div class="btn-row">
+        <a class="btn btn-primary"
+           href="https://museum-unearth-laborer.ngrok-free.dev"
+           target="_blank" rel="noopener noreferrer">
+          &#x1F680; 打开 CarAgent Console
+        </a>
+        <a class="btn btn-secondary"
+           href="https://github.com/cyh-sjtu/CarAgent"
+           target="_blank" rel="noopener noreferrer">
+          <svg class="ico-gh" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+          GitHub
+        </a>
+      </div>
+    </div>
+  </div>
+  <svg class="hero-wave" viewBox="0 0 1440 60" preserveAspectRatio="none" height="60" xmlns="http://www.w3.org/2000/svg">
+    <path d="M0,0 C480,60 960,60 1440,0 L1440,60 L0,60 Z" fill="#f0f6fc"/>
+  </svg>
+
+  <!-- ══ INTEL SECTION ══ -->
+  <div class="intel-section">
+    <div class="section-title">Powered by Intel Edge AI</div>
+    <div class="intel-card-row">
+      <div class="intel-card">
+        <div class="intel-card-icon">&#x26A1;</div>
+        <h3>Intel Core Ultra</h3>
+        <p>搭载 NPU 的边缘 AI 处理器，在机器人本地完成 VLM / 视觉推理与 ROS2 系统运行。</p>
+      </div>
+      <div class="intel-card">
+        <div class="intel-card-icon">&#x1F52C;</div>
+        <h3>OpenVINO&#8482; 加速</h3>
+        <p>视觉感知模型通过 Intel OpenVINO 在 CPU/GPU/NPU 上加速推理，降低时延与功耗。</p>
+      </div>
+      <div class="intel-card">
+        <div class="intel-card-icon">&#x1F4BB;</div>
+        <h3>Intel DK-2500 平台</h3>
+        <p>完整边缘开发套件，同时承载 slam_toolbox、Nav2、Agent、Web UI 与相机采集。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ PIPELINE ══ -->
+  <div class="pipeline-section">
+    <div class="section-title">系统主链路</div>
+    <div class="pipeline">
+      <span class="pipe-step">用户自然语言 / 图片</span>
+      <span class="pipe-arrow">&#8594;</span>
+      <span class="pipe-step">LangGraph Agent</span>
+      <span class="pipe-arrow">&#8594;</span>
+      <span class="pipe-step">关键帧检索</span>
+      <span class="pipe-arrow">&#8594;</span>
+      <span class="pipe-step">Nav2 路径执行</span>
+      <span class="pipe-arrow">&#8594;</span>
+      <span class="pipe-step">视觉到达确认</span>
+    </div>
+  </div>
+
+  <!-- ══ FEATURES ══ -->
+  <div class="features-section">
+    <div class="section-title" style="margin-bottom:28px">核心能力</div>
+    <div class="grid">
+      <div class="card c-blue">
+        <div class="card-icon i-blue">&#x1F9E0;</div>
+        <h3>LangGraph 多智能体</h3>
+        <p>异步多 Agent 任务编排，支持 session checkpoint 恢复；意图理解、工具调用、会话记忆一体化。</p>
+      </div>
+      <div class="card c-indigo">
+        <div class="card-icon i-indigo">&#x1F5FA;&#xFE0F;</div>
+        <h3>语义场景记忆</h3>
+        <p>关键帧图像 + 位姿 + CLIP / DINOv2 特征 + VLM 文本描述，双模态检索，精准定位目标场景。</p>
+      </div>
+      <div class="card c-green">
+        <div class="card-icon i-green">&#x1F916;</div>
+        <h3>ROS2 / Nav2 执行</h3>
+        <p>slam_toolbox 建图 · Nav2 路径规划 · 左转接管策略；STM32 + CANopen 电机底层闭环。</p>
+      </div>
+      <div class="card c-amber">
+        <div class="card-icon i-amber">&#x1F441;&#xFE0F;</div>
+        <h3>视觉感知工具链</h3>
+        <p>GroundingDINO · EfficientSAM · 双目深度；到达目标后精细级目标检测、分割与空间定位。</p>
+      </div>
+      <div class="card c-cyan">
+        <div class="card-icon i-cyan">&#x1F4F7;</div>
+        <h3>双目相机采集</h3>
+        <p>汇博双目 USB 摄像头 3840&#xD7;1200 MJPG 30fps；PyAV 解码 + OpenVINO 本地推理加速。</p>
+      </div>
+      <div class="card c-violet">
+        <div class="card-icon i-violet">&#x1F5A5;&#xFE0F;</div>
+        <h3>一体化 Web Dashboard</h3>
+        <p>建图 / 导航 / Agent / 标定流程管理，session checkpoint 恢复，适合长时间演示中断续跑。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ FOOTER ══ -->
+  <footer>
+    <div>
+      CarAgent &nbsp;&#183;&nbsp;
+      <a href="https://github.com/cyh-sjtu/CarAgent" target="_blank" rel="noopener noreferrer">github.com/cyh-sjtu/CarAgent</a>
+    </div>
+    <div class="footer-powered">Powered by Intel&#174; Core Ultra &nbsp;&#183;&nbsp; ROS2 Humble &nbsp;&#183;&nbsp; LangGraph</div>
+  </footer>
+
+  <script>
+  /* ── particle canvas ── */
+  (function(){
+    const canvas = document.getElementById('particle-canvas');
+    const ctx = canvas.getContext('2d');
+    let W, H, particles;
+    const N = 70;
+
+    function resize(){
+      W = canvas.width  = canvas.offsetWidth;
+      H = canvas.height = canvas.offsetHeight;
+    }
+
+    function rand(a,b){return a+Math.random()*(b-a)}
+
+    function makeParticle(){
+      return {
+        x:rand(0,W), y:rand(0,H),
+        r:rand(0.8,2.4),
+        vx:rand(-0.25,0.25), vy:rand(-0.3,-0.05),
+        alpha:rand(0.15,0.55)
+      };
+    }
+
+    function init(){
+      resize();
+      particles = Array.from({length:N},makeParticle);
+    }
+
+    function draw(){
+      ctx.clearRect(0,0,W,H);
+      particles.forEach(p=>{
+        ctx.beginPath();
+        ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+        ctx.fillStyle='rgba(125,211,252,'+p.alpha+')';
+        ctx.fill();
+        p.x+=p.vx; p.y+=p.vy;
+        if(p.y<-5){p.y=H+5;p.x=rand(0,W)}
+        if(p.x<0)p.x=W; if(p.x>W)p.x=0;
+      });
+      // draw connecting lines
+      for(let i=0;i<particles.length;i++){
+        for(let j=i+1;j<particles.length;j++){
+          const dx=particles[i].x-particles[j].x;
+          const dy=particles[i].y-particles[j].y;
+          const d=Math.sqrt(dx*dx+dy*dy);
+          if(d<90){
+            ctx.beginPath();
+            ctx.moveTo(particles[i].x,particles[i].y);
+            ctx.lineTo(particles[j].x,particles[j].y);
+            ctx.strokeStyle='rgba(125,211,252,'+(0.12*(1-d/90))+')';
+            ctx.lineWidth=0.6;
+            ctx.stroke();
+          }
+        }
+      }
+      requestAnimationFrame(draw);
+    }
+
+    window.addEventListener('resize',()=>{resize();});
+    init(); draw();
+  })();
+
+  /* ── card scroll reveal ── */
+  const cards = document.querySelectorAll('.card');
+  const io = new IntersectionObserver(entries=>{
+    entries.forEach((e,i)=>{
+      if(e.isIntersecting){
+        setTimeout(()=>e.target.classList.add('visible'), i*100);
+        io.unobserve(e.target);
+      }
+    });
+  },{threshold:0.10});
+  cards.forEach(c=>io.observe(c));
+  </script>
+
+</body>
+</html>
